@@ -20,6 +20,7 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
@@ -69,6 +70,7 @@ import org.slf4j.LoggerFactory;
 import it.eng.crypto.controller.bean.ValidationInfos;
 import it.eng.crypto.data.signature.ISignature;
 import it.eng.crypto.data.type.SignerType;
+import it.eng.crypto.utils.OIDsMapConstants;
 import it.eng.crypto.utils.VerificheEnums.EsitoControllo;
 
 /**
@@ -349,7 +351,6 @@ public abstract class AbstractSigner {
              * I due byte array da verificare
              */
             byte[] encodedDataToVerify = null;
-            byte[] encodedSignedData = null;
 
             /*
              * Verifica che il certificato sia corretto ripetto al firmatario - la public key è
@@ -401,79 +402,25 @@ public abstract class AbstractSigner {
             boolean contentVerified = Arrays.constantTimeAreEqual(contentDigest, tstInfoEncoded);
 
             digestAlgorithmOID = signerInfo.getEncryptionAlgOID();
-            byte[] signature = signerInfo.getSignature();
-            Cipher cipher = null;
-            try {
-                String algorithmName = null;
-                if (PKCSObjectIdentifiers.rsaEncryption.getId().equals(digestAlgorithmOID)) {
-                    algorithmName = "RSA/ECB/PKCS1Padding";
-                } else if (PKCSObjectIdentifiers.sha1WithRSAEncryption.getId()
-                        .equals(digestAlgorithmOID)) {
-                    algorithmName = "RSA/ECB/PKCS1Padding";
-                } else {
-                    algorithmName = digestAlgorithmOID;
-                }
-                cipher = Cipher.getInstance(algorithmName, "BC");
-            } catch (NoSuchPaddingException e1) {
-            }
-            if (cipher == null) {
-                validationInfos.addWarning(
-                        "Non è stato possibile verificare la corretta associazione tra marca temporale e file poichè l'algoritmo di firma non è supportato: "
-                                + digestAlgorithmOID);
-                validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
+            if (OIDsMapConstants.isRsaPkcs1(digestAlgorithmOID)) {
+                checkRsaTimeStampSignature(validationInfos, signerInfo, publicKey,
+                        digestAlgorithmOID, encodedDataToVerify, certificateVerified,
+                        contentVerified, tstInfoEncoded, contentDigest);
             } else {
-                ASN1InputStream asn1is = null;
-                try {
-                    log.debug("Cipher: " + cipher.getAlgorithm());
-                    cipher.init(Cipher.DECRYPT_MODE, publicKey);
-                    byte[] decryptedSignature = cipher.doFinal(signature);
-
-                    asn1is = new ASN1InputStream(decryptedSignature);
-                    ASN1Sequence asn1Seq = (ASN1Sequence) asn1is.readObject();
-
-                    Enumeration<? extends ASN1Primitive> objs = asn1Seq.getObjects();
-                    while (objs.hasMoreElements()) {
-                        ASN1Primitive derObject = objs.nextElement();
-                        if (derObject instanceof ASN1OctetString) {
-                            ASN1OctetString octectString = (ASN1OctetString) derObject;
-                            encodedSignedData = octectString.getOctets();
-                            break;
-                        }
-                    }
-                    log.debug("encodedSignedData: " + SignerUtil.asHex(encodedSignedData));
-                    boolean signatureVerified = Arrays.constantTimeAreEqual(encodedSignedData,
-                            encodedDataToVerify);
-
-                    log.debug("Verifica timestampToken: certificateVerified = "
-                            + certificateVerified + ", signatureVerified=" + signatureVerified
-                            + ", contentVerified=" + contentVerified);
-                    if (!certificateVerified) {
-                        validationInfos.addError("Il certificato non è valido");
-                        validationInfos.setEsito(EsitoControllo.NEGATIVO);
-                    }
-                    if (!signatureVerified) {
-                        validationInfos.addError(
-                                "La firma non è valida: l'hash di contenuto + attributi è "
-                                        + SignerUtil.asHex(encodedDataToVerify)
-                                        + ", mentre la firma è stata apposta su contenuto + attributi con hash: "
-                                        + SignerUtil.asHex(encodedSignedData));
-                        validationInfos.setEsito(EsitoControllo.NEGATIVO);
-                    }
-                    if (!contentVerified) {
-                        validationInfos.addWarning(
-                                "Il contenuto non corrisponde a quanto firmato: previsto "
-                                        + SignerUtil.asHex(tstInfoEncoded) + ", trovato "
-                                        + SignerUtil.asHex(contentDigest));
-                        validationInfos.setEsito(EsitoControllo.NEGATIVO);
-                    }
-                } catch (Exception e) {
-                    validationInfos.addWarning(
-                            "Errore durante la verifica del timestamp: " + e.getMessage());
+                // La decifratura manuale vale solo per RSA PKCS#1 v1.5: per gli altri algoritmi
+                // (ECDSA, DSA, RSASSA-PSS, ecc.) la verifica di BouncyCastle (signerInfo.verify)
+                // copre già attributi firmati e digest.
+                if (!certificateVerified) {
+                    validationInfos.addError("Il certificato non è valido");
                     validationInfos.setEsito(EsitoControllo.NEGATIVO);
-                } finally {
-                    IOUtils.closeQuietly(asn1is);
                 }
-
+                if (!contentVerified) {
+                    validationInfos.addWarning(
+                            "Il contenuto non corrisponde a quanto firmato: previsto "
+                                    + SignerUtil.asHex(tstInfoEncoded) + ", trovato "
+                                    + SignerUtil.asHex(contentDigest));
+                    validationInfos.setEsito(EsitoControllo.NEGATIVO);
+                }
             }
         } catch (IOException e) {
             validationInfos.addError("Il token non contiene una marca temporale valida");
@@ -487,6 +434,94 @@ public abstract class AbstractSigner {
             validationInfos.addError(
                     "Errore durante la validazione della marca temporale: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
+        }
+    }
+
+    /**
+     * Verifica manuale della firma della marca temporale, applicabile solo ad algoritmi RSA PKCS#1
+     * v1.5: la firma viene decifrata con la chiave pubblica della TSA e l'hash ottenuto confrontato
+     * con quello di contenuto e attributi firmati.
+     *
+     * @throws GeneralSecurityException se l'algoritmo o il provider non sono disponibili
+     */
+    private void checkRsaTimeStampSignature(ValidationInfos validationInfos,
+            SignerInformation signerInfo, PublicKey publicKey, String encryptionAlgOID,
+            byte[] encodedDataToVerify, boolean certificateVerified, boolean contentVerified,
+            byte[] tstInfoEncoded, byte[] contentDigest) throws GeneralSecurityException {
+        byte[] encodedSignedData = null;
+        byte[] signature = signerInfo.getSignature();
+        Cipher cipher = null;
+        try {
+            String algorithmName = null;
+            if (PKCSObjectIdentifiers.rsaEncryption.getId().equals(encryptionAlgOID)) {
+                algorithmName = "RSA/ECB/PKCS1Padding";
+            } else if (PKCSObjectIdentifiers.sha1WithRSAEncryption.getId()
+                    .equals(encryptionAlgOID)) {
+                algorithmName = "RSA/ECB/PKCS1Padding";
+            } else {
+                algorithmName = encryptionAlgOID;
+            }
+            cipher = Cipher.getInstance(algorithmName, "BC");
+        } catch (NoSuchPaddingException e1) {
+        }
+        if (cipher == null) {
+            validationInfos.addWarning(
+                    "Non è stato possibile verificare la corretta associazione tra marca temporale e file poichè l'algoritmo di firma non è supportato: "
+                            + encryptionAlgOID);
+            validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
+        } else {
+            ASN1InputStream asn1is = null;
+            try {
+                log.debug("Cipher: " + cipher.getAlgorithm());
+                cipher.init(Cipher.DECRYPT_MODE, publicKey);
+                byte[] decryptedSignature = cipher.doFinal(signature);
+
+                asn1is = new ASN1InputStream(decryptedSignature);
+                ASN1Sequence asn1Seq = (ASN1Sequence) asn1is.readObject();
+
+                Enumeration<? extends ASN1Primitive> objs = asn1Seq.getObjects();
+                while (objs.hasMoreElements()) {
+                    ASN1Primitive derObject = objs.nextElement();
+                    if (derObject instanceof ASN1OctetString) {
+                        ASN1OctetString octectString = (ASN1OctetString) derObject;
+                        encodedSignedData = octectString.getOctets();
+                        break;
+                    }
+                }
+                log.debug("encodedSignedData: " + SignerUtil.asHex(encodedSignedData));
+                boolean signatureVerified = Arrays.constantTimeAreEqual(encodedSignedData,
+                        encodedDataToVerify);
+
+                log.debug("Verifica timestampToken: certificateVerified = "
+                        + certificateVerified + ", signatureVerified=" + signatureVerified
+                        + ", contentVerified=" + contentVerified);
+                if (!certificateVerified) {
+                    validationInfos.addError("Il certificato non è valido");
+                    validationInfos.setEsito(EsitoControllo.NEGATIVO);
+                }
+                if (!signatureVerified) {
+                    validationInfos.addError(
+                            "La firma non è valida: l'hash di contenuto + attributi è "
+                                    + SignerUtil.asHex(encodedDataToVerify)
+                                    + ", mentre la firma è stata apposta su contenuto + attributi con hash: "
+                                    + SignerUtil.asHex(encodedSignedData));
+                    validationInfos.setEsito(EsitoControllo.NEGATIVO);
+                }
+                if (!contentVerified) {
+                    validationInfos.addWarning(
+                            "Il contenuto non corrisponde a quanto firmato: previsto "
+                                    + SignerUtil.asHex(tstInfoEncoded) + ", trovato "
+                                    + SignerUtil.asHex(contentDigest));
+                    validationInfos.setEsito(EsitoControllo.NEGATIVO);
+                }
+            } catch (Exception e) {
+                validationInfos.addWarning(
+                        "Errore durante la verifica del timestamp: " + e.getMessage());
+                validationInfos.setEsito(EsitoControllo.NEGATIVO);
+            } finally {
+                IOUtils.closeQuietly(asn1is);
+            }
+
         }
     }
 

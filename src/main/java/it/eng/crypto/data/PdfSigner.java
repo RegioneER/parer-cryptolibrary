@@ -280,7 +280,16 @@ public class PdfSigner extends AbstractSigner {
                             SignerType.PDF_DSIG);
                     pdfSignatures.add(pdfSignature);
                 } else {
-                    cms = new CMSSignedData(encoded);
+                    // il campo /Contents del PDF è pre-allocato a lunghezza fissa e riempito con
+                    // zero-padding oltre la fine della reale struttura ASN.1 CMS SignedData: dalla
+                    // versione 1.78 BouncyCastle rifiuta questo padding con "Extra data detected
+                    // in stream", quindi è necessario troncare il buffer alla lunghezza reale
+                    // dell'oggetto ASN.1 prima di costruire il CMSSignedData
+                    byte[] trimmed;
+                    try (ASN1InputStream asn1 = new ASN1InputStream(encoded)) {
+                        trimmed = asn1.readObject().getEncoded();
+                    }
+                    cms = new CMSSignedData(trimmed);
                     signatureBytes = ((List<SignerInformation>) cms.getSignerInfos().getSigners())
                             .get(0).getSignature();
                     PDFSignature pdfSignature = new PDFSignature(signature, signatureBytes,

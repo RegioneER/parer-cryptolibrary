@@ -17,6 +17,9 @@
 package it.eng.crypto.utils;
 
 import java.util.HashMap;
+import java.util.Set;
+
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 
 /**
  *
@@ -26,6 +29,15 @@ public class OIDsMapConstants {
 
     private static final HashMap<String, String> digestNames = new HashMap<String, String>();
     private static final HashMap<String, String> algorithmNames = new HashMap<String, String>();
+    private static final Set<String> rsaPkcs1Oids = Set.of(
+            PKCSObjectIdentifiers.rsaEncryption.getId(),
+            PKCSObjectIdentifiers.md2WithRSAEncryption.getId(),
+            PKCSObjectIdentifiers.md5WithRSAEncryption.getId(),
+            PKCSObjectIdentifiers.sha1WithRSAEncryption.getId(),
+            PKCSObjectIdentifiers.sha224WithRSAEncryption.getId(),
+            PKCSObjectIdentifiers.sha256WithRSAEncryption.getId(),
+            PKCSObjectIdentifiers.sha384WithRSAEncryption.getId(),
+            PKCSObjectIdentifiers.sha512WithRSAEncryption.getId());
 
     static {
         digestNames.put("1.2.840.113549.2.5", "MD5");
@@ -55,6 +67,11 @@ public class OIDsMapConstants {
         digestNames.put("1.3.36.3.3.1.3", "RIPEMD128");
         digestNames.put("1.3.36.3.3.1.2", "RIPEMD160");
         digestNames.put("1.3.36.3.3.1.4", "RIPEMD256");
+        digestNames.put("1.2.840.10045.4.1", "SHA1");
+        digestNames.put("1.2.840.10045.4.3.1", "SHA224");
+        digestNames.put("1.2.840.10045.4.3.2", "SHA256");
+        digestNames.put("1.2.840.10045.4.3.3", "SHA384");
+        digestNames.put("1.2.840.10045.4.3.4", "SHA512");
 
         algorithmNames.put("1.2.840.113549.1.1.1", "RSA");
         algorithmNames.put("1.2.840.10040.4.1", "DSA");
@@ -71,6 +88,12 @@ public class OIDsMapConstants {
         algorithmNames.put("1.3.36.3.3.1.3", "RSA");
         algorithmNames.put("1.3.36.3.3.1.2", "RSA");
         algorithmNames.put("1.3.36.3.3.1.4", "RSA");
+        algorithmNames.put("1.2.840.10045.2.1", "ECDSA");
+        algorithmNames.put("1.2.840.10045.4.1", "ECDSA");
+        algorithmNames.put("1.2.840.10045.4.3.1", "ECDSA");
+        algorithmNames.put("1.2.840.10045.4.3.2", "ECDSA");
+        algorithmNames.put("1.2.840.10045.4.3.3", "ECDSA");
+        algorithmNames.put("1.2.840.10045.4.3.4", "ECDSA");
     }
 
     public static HashMap<String, String> getAlgorithmNames() {
@@ -79,5 +102,17 @@ public class OIDsMapConstants {
 
     public static HashMap<String, String> getDigestNames() {
         return digestNames;
+    }
+
+    /**
+     * Indica se l'OID identifica un algoritmo RSA PKCS#1 v1.5 (esclusi quindi RSASSA-PSS, ECDSA,
+     * DSA, ecc.).
+     *
+     * @param oid OID dell'algoritmo di firma o cifratura
+     *
+     * @return true se l'algoritmo è RSA PKCS#1 v1.5
+     */
+    public static boolean isRsaPkcs1(String oid) {
+        return oid != null && rsaPkcs1Oids.contains(oid);
     }
 }

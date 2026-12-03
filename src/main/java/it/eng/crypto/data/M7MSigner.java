@@ -239,24 +239,25 @@ public class M7MSigner extends AbstractSigner {
                         IOUtils.closeQuietly(pr);
                     }
                 }
-				if (cmsSignedData == null) {
-					partStream = p7mPart.getInputStream();
-					try (Base64InputStream bis = new Base64InputStream(partStream)) {
-						ContentInfo ci = ContentInfo.getInstance(new ASN1InputStream(bis, streamLength).readObject());
-						cmsSignedData = new CMSSignedData(ci);
-					}
-				}
+                if (cmsSignedData == null) {
+                    partStream = p7mPart.getInputStream();
+                    try (Base64InputStream bis = new Base64InputStream(partStream)) {
+                        ContentInfo ci = ContentInfo
+                                .getInstance(new ASN1InputStream(bis, streamLength).readObject());
+                        cmsSignedData = new CMSSignedData(ci);
+                    }
+                }
             } catch (Exception e) {
                 try {
                     if (partStream != null) {
                         IOUtils.closeQuietly(partStream);
                     }
                     partStream = p7mPart.getInputStream();
-					try (Base64InputStream bis = new Base64InputStream(partStream)) {
-						ContentInfo ci = ContentInfo
-								.getInstance(new ASN1InputStream(bis, streamLength).readObject());
-						cmsSignedData = new CMSSignedData(ci);
-					}
+                    try (Base64InputStream bis = new Base64InputStream(partStream)) {
+                        ContentInfo ci = ContentInfo
+                                .getInstance(new ASN1InputStream(bis, streamLength).readObject());
+                        cmsSignedData = new CMSSignedData(ci);
+                    }
                 } catch (Exception e2) {
                     complianceCheck
                             .addWarning("Il file M7M contiene una busta CMS non valida o corrotta");
@@ -284,9 +285,9 @@ public class M7MSigner extends AbstractSigner {
         try (ByteArrayInputStream bais = new ByteArrayInputStream(content)) {
             return isSignedType(bais, content.length, complianceCheck);
         } catch (IOException ioex) {
-			log.error("Errore IO", ioex);
-			return false;
-		} 
+            log.error("Errore IO", ioex);
+            return false;
+        }
     }
 
     public SignerType getFormat() {
@@ -303,24 +304,25 @@ public class M7MSigner extends AbstractSigner {
         if (this.timestamptokens == null) {
             getTimeStampTokens();
         }
-        
+
         try {
             if (timestamptokens == null || timestamptokens.length == 0) {
                 throw new Exception("Nessun timestamp token trovato");
             }
-            
+
             // Get the content bytes once for all tokens
             byte[] contentBytes = getP7MContentBytes();
-            
+
             for (TimeStampToken timestamptoken : timestamptokens) {
                 if (timestamptoken == null) {
                     continue;
                 }
-                
+
                 TimeStampRequestGenerator gen = new TimeStampRequestGenerator();
-                String hashAlgOID = timestamptoken.getTimeStampInfo().getMessageImprintAlgOID().getId();
+                String hashAlgOID = timestamptoken.getTimeStampInfo().getMessageImprintAlgOID()
+                        .getId();
                 ASN1ObjectIdentifier algorithmOID = new ASN1ObjectIdentifier(hashAlgOID);
-                
+
                 MessageDigest digest = MessageDigest.getInstance(hashAlgOID);
                 byte[] digestBytes = digest.digest(contentBytes);
                 TimeStampRequest request = gen.generate(algorithmOID, digestBytes);
@@ -328,13 +330,15 @@ public class M7MSigner extends AbstractSigner {
                 this.checkTimeStampTokenOverRequest(validationInfos, timestamptoken, request);
             }
         } catch (NoSuchAlgorithmException e) {
-            validationInfos.addError("Impossibile trovare l'algoritmo di digest: " + e.getMessage());
+            validationInfos
+                    .addError("Impossibile trovare l'algoritmo di digest: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
         } catch (IOException e) {
             validationInfos.addError("Errore nella lettura del contenuto: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
         } catch (Exception e) {
-            validationInfos.addError("Il token non contiene una marca temporale valida: " + e.getMessage());
+            validationInfos.addError(
+                    "Il token non contiene una marca temporale valida: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
         }
 
@@ -353,7 +357,7 @@ public class M7MSigner extends AbstractSigner {
         if (this.timestamptokens == null) {
             getTimeStampTokens();
         }
-        
+
         try {
             if (timestamptokens == null || timestamptokens.length == 0) {
                 throw new Exception("Nessun timestamp token trovato");
@@ -368,7 +372,7 @@ public class M7MSigner extends AbstractSigner {
             TimeStampRequestGenerator gen = new TimeStampRequestGenerator();
             String hashAlgOID = timeStampToken.getTimeStampInfo().getMessageImprintAlgOID().getId();
             ASN1ObjectIdentifier algorithmOID = new ASN1ObjectIdentifier(hashAlgOID);
-            
+
             MessageDigest digest = MessageDigest.getInstance(hashAlgOID);
             byte[] digestBytes = digest.digest(contentBytes);
             TimeStampRequest request = gen.generate(algorithmOID, digestBytes);
@@ -376,13 +380,15 @@ public class M7MSigner extends AbstractSigner {
             this.checkTimeStampTokenOverRequest(validationInfos, timeStampToken, request);
 
         } catch (NoSuchAlgorithmException e) {
-            validationInfos.addError("Impossibile trovare l'algoritmo di digest: " + e.getMessage());
+            validationInfos
+                    .addError("Impossibile trovare l'algoritmo di digest: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
         } catch (IOException e) {
             validationInfos.addError("Errore nella lettura del contenuto: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
         } catch (Exception e) {
-            validationInfos.addError("Il token non contiene una marca temporale valida: " + e.getMessage());
+            validationInfos.addError(
+                    "Il token non contiene una marca temporale valida: " + e.getMessage());
             validationInfos.setEsito(EsitoControllo.FORMATO_NON_CONOSCIUTO);
         }
 
@@ -406,11 +412,12 @@ public class M7MSigner extends AbstractSigner {
             }
             p7mPart = (BinaryBody) p7mBodyPart.getBody();
         }
-        
+
         try (InputStream p7mInputStream = p7mPart.getInputStream()) {
             return IOUtils.toByteArray(p7mInputStream);
         }
     }
+
     protected void writeExtractedContentToFile(CMSSignedData cmsSignedData)
             throws IOException, CMSException {
         alreadyExtractedFile = File.createTempFile("content-m7m-signer-",
